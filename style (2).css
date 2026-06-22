@@ -1,0 +1,439 @@
+const DB_NAME = "StartpaginaDB";
+const STORE_NAME = "tiles";
+const DB_VERSION = 1;
+
+let db;
+let tiles = [];
+let currentIndex = null;
+
+const container = document.getElementById("tiles");
+const tileModal = document.getElementById("tileModal");
+
+const siteName = document.getElementById("siteName");
+const siteUrl = document.getElementById("siteUrl");
+const siteIcon = document.getElementById("siteIcon");
+
+const addTileBtn = document.getElementById("addTileBtn");
+const saveTileBtn = document.getElementById("saveTile");
+const deleteTileBtn = document.getElementById("deleteTile");
+const cancelTileBtn = document.getElementById("cancelTile");
+
+const defaultTiles = [
+  {
+    id: crypto.randomUUID(),
+    name: "YouTube",
+    url: "https://youtube.com"
+  },
+  {
+    id: crypto.randomUUID(),
+    name: "Facebook",
+    url: "https://facebook.com"
+  },
+  {
+    id: crypto.randomUUID(),
+    name: "Instagram",
+    url: "https://instagram.com"
+  },
+  {
+    id: crypto.randomUUID(),
+    name: "Netflix",
+    url: "https://netflix.com"
+  }
+];
+
+function openDB() {
+
+  return new Promise((resolve, reject) => {
+
+    const request =
+      indexedDB.open(DB_NAME, DB_VERSION);
+
+    request.onerror =
+      () => reject(request.error);
+
+    request.onsuccess =
+      () => {
+
+        db = request.result;
+
+        resolve(db);
+
+      };
+
+    request.onupgradeneeded =
+      (event) => {
+
+        const db = event.target.result;
+
+        if (
+          !db.objectStoreNames.contains(STORE_NAME)
+        ) {
+
+          db.createObjectStore(
+            STORE_NAME,
+            { keyPath: "id" }
+          );
+
+        }
+
+      };
+
+  });
+
+}
+
+function getStore(mode = "readonly") {
+
+  return db
+    .transaction(STORE_NAME, mode)
+    .objectStore(STORE_NAME);
+
+}
+
+async function loadTiles() {
+
+  return new Promise((resolve) => {
+
+    const request =
+      getStore().getAll();
+
+    request.onsuccess = () => {
+
+      if (
+        request.result.length === 0
+      ) {
+
+        tiles = [...defaultTiles];
+
+        saveAllTiles().then(() => {
+
+          renderTiles();
+
+          resolve();
+
+        });
+
+      } else {
+
+        tiles = request.result;
+
+        renderTiles();
+
+        resolve();
+
+      }
+
+    };
+
+  });
+
+}
+
+async function saveAllTiles() {
+
+  return new Promise((resolve) => {
+
+    const tx =
+      db.transaction(
+        STORE_NAME,
+        "readwrite"
+      );
+
+    const store =
+      tx.objectStore(STORE_NAME);
+
+    store.clear();
+
+    tiles.forEach(tile => {
+      store.put(tile);
+    });
+
+    tx.oncomplete =
+      () => resolve();
+
+  });
+
+}
+
+function getFavicon(url) {
+
+  try {
+
+    const hostname =
+      new URL(url).hostname;
+
+    return `https://www.google.com/s2/favicons?domain=${hostname}&sz=128`;
+
+  } catch {
+
+    return "https://www.google.com/favicon.ico";
+
+  }
+
+}
+
+function renderTiles() {
+
+  container.innerHTML = "";
+
+  tiles.forEach((tile, index) => {
+
+    const div =
+      document.createElement("div");
+
+    div.className = "tile";
+
+    div.draggable = true;
+
+    const icon =
+      tile.icon ||
+      getFavicon(tile.url);
+
+    div.innerHTML = `
+      <button class="edit-btn">⚙️</button>
+      <img src="${icon}">
+      <span>${tile.name}</span>
+    `;
+
+    div.addEventListener(
+      "click",
+      () => {
+        window.open(
+          tile.url,
+          "_blank"
+        );
+      }
+    );
+
+    div.querySelector(".edit-btn")
+      .addEventListener(
+        "click",
+        (e) => {
+
+          e.stopPropagation();
+
+          currentIndex = index;
+
+          siteName.value =
+            tile.name;
+
+          siteUrl.value =
+            tile.url;
+
+          siteIcon.value =
+            tile.icon || "";
+
+          deleteTileBtn.style.display =
+            "block";
+
+          tileModal.classList.remove(
+            "hidden"
+          );
+
+        }
+      );
+
+    addDragEvents(
+      div,
+      index
+    );
+
+    container.appendChild(div);
+
+  });
+
+}
+
+let dragStartIndex = null;
+
+function addDragEvents(
+  element,
+  index
+) {
+
+  element.addEventListener(
+    "dragstart",
+    () => {
+
+      dragStartIndex = index;
+
+      element.classList.add(
+        "dragging"
+      );
+
+    }
+  );
+
+  element.addEventListener(
+    "dragend",
+    () => {
+
+      element.classList.remove(
+        "dragging"
+      );
+
+    }
+  );
+
+  element.addEventListener(
+    "dragover",
+    (e) => {
+
+      e.preventDefault();
+
+    }
+  );
+
+  element.addEventListener(
+    "drop",
+    async () => {
+
+      const dragged =
+        tiles[dragStartIndex];
+
+      tiles.splice(
+        dragStartIndex,
+        1
+      );
+
+      tiles.splice(
+        index,
+        0,
+        dragged
+      );
+
+      await saveAllTiles();
+
+      renderTiles();
+
+    }
+  );
+
+}
+
+addTileBtn.addEventListener(
+  "click",
+  () => {
+
+    currentIndex = null;
+
+    siteName.value = "";
+    siteUrl.value = "";
+    siteIcon.value = "";
+
+    deleteTileBtn.style.display =
+      "none";
+
+    tileModal.classList.remove(
+      "hidden"
+    );
+
+  }
+);
+
+saveTileBtn.addEventListener(
+  "click",
+  async () => {
+
+    if (
+      !siteName.value ||
+      !siteUrl.value
+    ) {
+
+      alert(
+        "Vul naam en URL in"
+      );
+
+      return;
+
+    }
+
+    const tile = {
+
+      id:
+        currentIndex === null
+          ? crypto.randomUUID()
+          : tiles[currentIndex].id,
+
+      name:
+        siteName.value,
+
+      url:
+        siteUrl.value,
+
+      icon:
+        siteIcon.value
+
+    };
+
+    if (
+      currentIndex === null
+    ) {
+
+      tiles.push(tile);
+
+    } else {
+
+      tiles[currentIndex] = tile;
+
+    }
+
+    await saveAllTiles();
+
+    renderTiles();
+
+    tileModal.classList.add(
+      "hidden"
+    );
+
+  }
+);
+
+deleteTileBtn.addEventListener(
+  "click",
+  async () => {
+
+    if (
+      currentIndex === null
+    ) return;
+
+    if (
+      !confirm(
+        "Tegel verwijderen?"
+      )
+    ) return;
+
+    tiles.splice(
+      currentIndex,
+      1
+    );
+
+    await saveAllTiles();
+
+    renderTiles();
+
+    tileModal.classList.add(
+      "hidden"
+    );
+
+  }
+);
+
+cancelTileBtn.addEventListener(
+  "click",
+  () => {
+
+    tileModal.classList.add(
+      "hidden"
+    );
+
+  }
+);
+
+(async function init() {
+
+  await openDB();
+
+  await loadTiles();
+
+})();
